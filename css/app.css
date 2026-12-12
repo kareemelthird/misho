@@ -1,0 +1,150 @@
+:root {
+  color-scheme: light;
+  --canvas: #EDF0F5;
+  --surface: #FFFFFF;
+  --hair: rgba(15, 23, 42, 0.10);
+  --ink: #0E1320;
+  --ink-dim: #5B6475;
+  --amber: #B4650A;
+  --sky: #0369A1;
+  --rose: #C92A2A;
+  --on-accent: #FFFFFF;
+  --ui: "IBM Plex Sans Arabic", system-ui, sans-serif;
+  --display: "Outfit", "IBM Plex Sans Arabic", system-ui, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme: dark;
+    --canvas: #090B10;
+    --surface: #11151E;
+    --hair: rgba(255, 255, 255, 0.08);
+    --ink: #E8ECF3;
+    --ink-dim: #8A93A6;
+    --amber: #F59E0B;
+    --sky: #38BDF8;
+    --rose: #EF4444;
+    --on-accent: #090B10;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--canvas); color: var(--ink); }
+body { font-family: var(--ui); overflow: hidden; overscroll-behavior: none; -webkit-tap-highlight-color: transparent; }
+button, input { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid var(--sky); outline-offset: 3px; }
+
+.desk {
+  height: 100dvh;
+  display: grid;
+  grid-template-rows: auto 1fr auto auto;
+  padding: max(12px, env(safe-area-inset-top)) 20px max(16px, env(safe-area-inset-bottom));
+  gap: 12px;
+}
+
+.bar { display: flex; align-items: center; justify-content: space-between; min-height: 48px; }
+.brand { font-weight: 600; font-size: 1.05rem; letter-spacing: 0.01em; }
+.status { font-size: 0.95rem; color: var(--ink-dim); transition: color 0.3s; }
+.status[data-state="listening"] { color: var(--sky); }
+.status[data-state="speaking"] { color: var(--amber); }
+.icon-btn {
+  width: 48px; height: 48px; display: grid; place-items: center;
+  background: none; border: 0; border-radius: 12px; color: var(--ink-dim); cursor: pointer;
+}
+.icon-btn svg { width: 24px; height: 24px; }
+
+.face { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
+.clock {
+  font-family: var(--display); font-weight: 200;
+  font-size: clamp(4.5rem, 26vw, 10rem); line-height: 1;
+  font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
+  direction: ltr;
+}
+.date { margin-top: 10px; font-size: 1.05rem; color: var(--ink-dim); }
+#viz { width: min(100%, 520px); height: 96px; margin-top: 28px; }
+
+.captions { min-height: 6.5em; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; }
+.cap { margin: 0; max-width: 60ch; line-height: 1.7; overflow-wrap: anywhere; }
+.cap:empty { display: none; }
+.cap.you { font-size: 0.98rem; color: var(--ink-dim); }
+.cap.misho { font-size: 1.2rem; }
+.note { margin: 0; font-size: 0.95rem; color: var(--ink-dim); line-height: 1.6; }
+.note.error { color: var(--rose); }
+.note:empty { display: none; }
+
+.controls { display: flex; align-items: center; gap: 12px; }
+#cam {
+  width: 56px; height: 74px; object-fit: cover; border-radius: 10px;
+  background: var(--surface); border: 1px solid var(--hair); transform: scaleX(-1);
+}
+#cam[hidden] { display: none; }
+.cam-btn {
+  height: 56px; padding: 0 16px; border-radius: 16px; cursor: pointer;
+  background: var(--surface); border: 1px solid var(--hair); color: var(--ink-dim);
+}
+.cam-btn[aria-pressed="true"] { color: var(--ink); border-color: var(--ink-dim); }
+.talk {
+  flex: 1; height: 64px; border: 0; border-radius: 20px; cursor: pointer;
+  font-size: 1.25rem; font-weight: 600;
+  background: var(--amber); color: var(--on-accent);
+  transition: background-color 0.2s;
+}
+.talk[data-active="true"] { background: var(--rose); color: #FFFFFF; }
+
+dialog {
+  width: min(92vw, 440px); border: 1px solid var(--hair); border-radius: 20px;
+  background: var(--surface); color: var(--ink); padding: 22px;
+}
+dialog::backdrop { background: rgba(0, 0, 0, 0.55); }
+dialog h2 { margin: 0 0 16px; font-size: 1.15rem; font-weight: 600; }
+.field { display: grid; gap: 6px; margin-bottom: 14px; }
+.field label { font-size: 0.95rem; color: var(--ink-dim); }
+.field input[type="text"], .field input[type="password"] {
+  height: 48px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid var(--hair); background: var(--canvas); direction: ltr; text-align: left;
+}
+.field select {
+  height: 48px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid var(--hair); background: var(--canvas);
+}
+.field input[type="range"] { width: 100%; height: 32px; accent-color: var(--amber); }
+.range-head { display: flex; justify-content: space-between; }
+.range-head output { color: var(--ink); font-variant-numeric: tabular-nums; }
+.check { display: flex; align-items: center; gap: 10px; margin-bottom: 14px; min-height: 48px; }
+.check input { width: 22px; height: 22px; accent-color: var(--amber); }
+.hint { font-size: 0.88rem; color: var(--ink-dim); line-height: 1.6; margin: 0 0 18px; }
+.row { display: flex; gap: 10px; }
+.row button { flex: 1; height: 50px; border-radius: 14px; cursor: pointer; border: 1px solid var(--hair); background: var(--canvas); }
+.row .primary { background: var(--amber); color: var(--on-accent); border: 0; font-weight: 600; }
+
+/* settings: scrolling dialog with pinned buttons */
+dialog { max-height: 90dvh; overflow: auto; padding-bottom: 0; }
+.field input[type="number"] {
+  height: 48px; padding: 0 12px; border-radius: 12px;
+  border: 1px solid var(--hair); background: var(--canvas); direction: ltr; text-align: left;
+}
+.hint.tight { margin: 0; }
+.row.actions {
+  position: sticky; bottom: 0; margin: 0 -22px; padding: 14px 22px 22px;
+  background: var(--surface); border-top: 1px solid var(--hair);
+}
+
+/* memory */
+.memory { border-top: 1px solid var(--hair); padding-top: 16px; margin-bottom: 18px; }
+.memory h3 { margin: 0 0 6px; font-size: 1.05rem; font-weight: 600; }
+.memory .count { font-weight: 400; color: var(--ink-dim); font-size: 0.9rem; }
+.memory .row { margin: 10px 0; }
+.memory .note { margin: 8px 0; }
+.mem-list { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.mem-list li {
+  display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px;
+  border: 1px solid var(--hair); border-radius: 12px; background: var(--canvas);
+}
+.mem-list li span { flex: 1; line-height: 1.6; overflow-wrap: anywhere; }
+.mem-del {
+  flex: none; width: 44px; height: 44px; border: 0; border-radius: 10px;
+  background: none; color: var(--ink-dim); font-size: 1.4rem; cursor: pointer;
+}
+.mem-del:hover { color: var(--rose); }
+.danger {
+  width: 100%; height: 48px; border-radius: 14px; cursor: pointer;
+  background: none; border: 1px solid var(--rose); color: var(--rose);
+}

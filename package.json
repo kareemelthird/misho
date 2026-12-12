@@ -1,0 +1,14 @@
+{
+  "name": "misho",
+  "private": true,
+  "description": "Misho: an Egyptian-Arabic desk voice assistant on the Gemini Live API",
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "start": "node scripts/serve.mjs 8000",
+    "test": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.61.1"
+  }
+}

@@ -1,0 +1,12 @@
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+# never commit keys
+.env
+*.key
+__pycache__/
+node_modules/
+test-results/
+playwright-report/

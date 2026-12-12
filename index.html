@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'self' wss://generativelanguage.googleapis.com; img-src 'self' data: blob:; media-src 'self' blob: mediastream:; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none';">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#090B10" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#EDF0F5" media="(prefers-color-scheme: light)">
+<meta name="description" content="ميشو: مساعد مكتب بيتكلم مصري">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="ميشو">
+<title>ميشو</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+<link rel="icon" href="icons/icon-192.png" type="image/png" sizes="192x192">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Outfit:wght@200;400&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css">
+<script src="js/memory.js" defer></script>
+<script src="js/app.js" defer></script>
+</head>
+<body>
+<main class="desk">
+  <header class="bar">
+    <span class="brand">ميشو</span>
+    <span class="status" id="status" data-state="idle" role="status">جاهز</span>
+    <button class="icon-btn" id="openSettings" aria-label="الإعدادات">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="3"/>
+        <path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/>
+      </svg>
+    </button>
+  </header>
+
+  <section class="face">
+    <div class="clock" id="clock">--:--</div>
+    <div class="date" id="date"></div>
+    <canvas id="viz" aria-hidden="true"></canvas>
+  </section>
+
+  <section class="captions" aria-live="polite">
+    <p class="cap you" id="capYou"></p>
+    <p class="cap misho" id="capMisho"></p>
+    <p class="note" id="note"></p>
+  </section>
+
+  <footer class="controls">
+    <video id="cam" playsinline muted hidden></video>
+    <button class="cam-btn" id="camBtn" aria-pressed="true">الكاميرا</button>
+    <button class="talk" id="talkBtn" data-active="false">اتكلم</button>
+  </footer>
+</main>
+
+<dialog id="settings">
+  <h2>الإعدادات</h2>
+  <div class="field">
+    <label for="keyInput">مفتاح Gemini API</label>
+    <input type="password" id="keyInput" autocomplete="off" spellcheck="false" placeholder="الصق المفتاح هنا">
+  </div>
+  <div class="field">
+    <label for="modelInput">الموديل</label>
+    <input type="text" id="modelInput" autocomplete="off" spellcheck="false">
+  </div>
+  <div class="field">
+    <label for="voiceInput">الصوت</label>
+    <select id="voiceInput"></select>
+  </div>
+  <div class="field">
+    <div class="range-head"><label for="pitchInput">طبقة الصوت</label><output id="pitchOut"></output></div>
+    <input type="range" id="pitchInput" min="0.85" max="1.35" step="0.05">
+  </div>
+  <label class="check"><input type="checkbox" id="kidInput"> يتكلم بشخصية طفل صغير</label>
+  <label class="check"><input type="checkbox" id="bargeInput"> أقاطعه بصوتي وهو بيتكلم (محتاج سماعة)</label>
+  <div class="field">
+    <label for="limitInput">أقصى دقايق كلام في اليوم (0 = من غير حد)</label>
+    <input type="number" id="limitInput" min="0" max="600" step="5" inputmode="numeric">
+    <p class="hint tight" id="usageOut"></p>
+  </div>
+  <p class="hint">المفتاح بيتحفظ على الجهاز ده بس، ومش بيتبعت لأي حد غير Google. لو ضفت الصفحة للشاشة الرئيسية، افتحها من هناك وحط المفتاح مرة كمان (الآيفون بيفصل بين التطبيق والمتصفح).</p>
+
+  <section class="memory" aria-labelledby="memTitle">
+    <h3 id="memTitle">ذاكرة ميشو <span class="count" id="memCount"></span></h3>
+    <label class="check"><input type="checkbox" id="memInput"> ميشو يفتكر حاجات عنك بين المحادثات</label>
+    <ul class="mem-list" id="memList"></ul>
+    <p class="hint tight" id="memEmpty">لسه مش فاكر حاجة. قوله مثلًا: "افتكر إن اسمي أحمد".</p>
+    <p class="hint tight" id="memRecap"></p>
+    <p class="note" id="memMsg" role="status"></p>
+    <div class="row">
+      <button type="button" id="memExport">نزّل نسخة احتياطي</button>
+      <button type="button" id="memImportBtn">رجّع نسخة</button>
+    </div>
+    <input type="file" id="memImport" accept="application/json,.json" hidden>
+    <button type="button" class="danger" id="memClear">امسح الذاكرة كلها</button>
+    <p class="hint">الذاكرة على الجهاز ده بس، والمسح بيتم على طول. على الآيفون ضيف ميشو للشاشة الرئيسية، عشان Safari ممكن يمسح بيانات المواقع اللي متفتحتش من فترة، وخلي معاك نسخة احتياطي.</p>
+  </section>
+
+  <div class="row actions">
+    <button class="primary" id="saveSettings">احفظ</button>
+    <button id="closeSettings">إلغاء</button>
+  </div>
+</dialog>
+</body>
+</html>
