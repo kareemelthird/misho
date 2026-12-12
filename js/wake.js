@@ -46,14 +46,17 @@ const WakeText = (() => {
 function createWake(opts) {
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   const supported = !!SR && window.isSecureContext;
-  const FATAL = ['not-allowed', 'service-not-allowed', 'audio-capture', 'language-not-supported'];
+  const FATAL = ['not-allowed', 'service-not-allowed', 'language-not-supported'];
   const MAX_STARTS_PER_MIN = 40;
+  const MAX_CAPTURE_ERRORS = 5;  // "mic busy" right after a conversation is normal: retry a few times
+  const STALL_MS = opts.stallMs || 90000; // no event for this long = the recognizer is stuck
 
   let want = false;      // should be listening
   let rec = null;        // current recognition instance
   let busy = false;      // a wake is being handed off: ignore further results
   let backoff = 0, restartTimer = null, pendingTimer = null, pending = null;
-  let starts = [];
+  let starts = [], captureErrors = 0, lastEventAt = 0;
+  const alive = () => { lastEventAt = Date.now(); };
   let endWaiters = [];
 
   const status = (s, detail) => { try { opts.onStatus && opts.onStatus(s, detail); } catch (e) {} };
@@ -64,40 +67,50 @@ function createWake(opts) {
     clearTimeout(pendingTimer);
     pending = null;
     want = false;
-    abortNow().then(() => opts.onWake(rest || ''));
+    // Once the mic is free, the app owns what happens next.
+    abortNow().then(() => { busy = false; opts.onWake(rest || ''); });
   }
 
   function onResult(ev) {
+    alive();
     if (busy) return;
     backoff = 0;
+    captureErrors = 0;
     for (let i = ev.resultIndex; i < ev.results.length; i++) {
       const res = ev.results[i];
-      for (let a = 0; a < res.length; a++) {
-        const text = res[a].transcript;
-        const hit = WakeText.find(text, opts.words());
-        if (opts.onHeard && a === 0) opts.onHeard(text, res.isFinal);
-        if (!hit) continue;
-        if (res.isFinal) { fire(hit.rest); return; }
+      if (opts.onHeard && res[0]) opts.onHeard(res[0].transcript, res.isFinal);
+      // Lower-ranked guesses only count once the result is final.
+      let hit = null;
+      for (let a = 0; a < (res.isFinal ? res.length : 1) && !hit; a++) hit = WakeText.find(res[a].transcript, opts.words());
+      if (hit && res.isFinal) { fire(hit.rest); return; }
+      if (hit) {
         // Interim: wait a moment for the rest of the sentence ("يا ميشو ... الساعة كام").
         pending = hit.rest;
         clearTimeout(pendingTimer);
-        pendingTimer = setTimeout(() => fire(pending), 1200);
+        pendingTimer = setTimeout(() => { if (pending !== null) fire(pending); }, 1200);
         return;
+      }
+      if (res.isFinal && pending !== null) {
+        // The recognizer changed its mind: the name wasn't said after all. Don't wake (it costs money).
+        pending = null;
+        clearTimeout(pendingTimer);
       }
     }
   }
 
   function onError(ev) {
+    alive();
     const code = ev && ev.error;
     if (FATAL.includes(code)) { want = false; status('blocked', code); return; }
-    if (code === 'network') { backoff = Math.min(30000, backoff ? backoff * 2 : 1000); status('network'); }
+    if (code === 'audio-capture' && ++captureErrors >= MAX_CAPTURE_ERRORS) { want = false; status('blocked', code); return; }
+    if (code === 'network' || code === 'audio-capture') { backoff = Math.min(30000, backoff ? backoff * 2 : 1000); status(code); }
   }
 
   function onEnd() {
     rec = null;
     const waiters = endWaiters; endWaiters = [];
     waiters.forEach((fn) => fn());
-    if (pending && !busy) { fire(pending); return; } // ended right after an interim hit
+    if (pending !== null && !busy) { fire(pending); return; } // ended right after an interim hit
     if (want) schedule();
     else if (!busy) status('stopped');
   }
@@ -121,8 +134,12 @@ function createWake(opts) {
     r.maxAlternatives = 3;
     r.onresult = onResult;
     r.onerror = onError;
+    r.onstart = alive;
+    r.onaudiostart = alive;
+    r.onspeechstart = alive;
     r.onend = () => { if (rec === r || rec === null) onEnd(); };
     rec = r;
+    alive();
     starts.push(Date.now());
     try { r.start(); status('listening'); }
     catch (e) { rec = null; if (want) schedule(); }
@@ -139,6 +156,15 @@ function createWake(opts) {
     });
   }
 
+  // Watchdog: a recognizer that went silent without ever ending is replaced.
+  setInterval(() => {
+    if (!rec || busy || Date.now() - lastEventAt < STALL_MS) return;
+    const stuck = rec;
+    rec = null;
+    try { stuck.abort(); } catch (e) {}
+    if (want) schedule();
+  }, Math.min(5000, Math.max(250, STALL_MS / 3)));
+
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') { if (rec) { try { rec.abort(); } catch (e) {} } }
     else if (want && !rec) schedule();
@@ -147,9 +173,10 @@ function createWake(opts) {
   return {
     supported,
     get listening() { return want; },
+    get busy() { return busy; },
     start() {
       if (!supported) return false;
-      want = true; busy = false; backoff = 0;
+      want = true; busy = false; backoff = 0; captureErrors = 0; pending = null;
       startNow();
       return true;
     },

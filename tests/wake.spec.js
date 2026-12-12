@@ -227,3 +227,77 @@ test('@gesture a wake before any tap asks for the tap instead of going silent', 
   await expect(page.locator('#armBtn')).toBeVisible();
   expect(sessions).toHaveLength(0);
 });
+
+const hooks = (page, h) => page.addInitScript((x) => { window.__MISHO_TEST__ = x; }, h);
+
+test('a recognizer that never ends is replaced by the watchdog', async ({ page }) => {
+  await hooks(page, { stallMs: 1200 });
+  await seed(page, { settings: baseSettings({ wake: true }) });
+  await page.goto('/');
+  await page.click('#armBtn');
+  await expect.poll(() => page.evaluate(() => window.__sr.starts())).toBe(1);
+  // The fake now goes silent: no result, no error, no end.
+  await expect.poll(() => page.evaluate(() => window.__sr.starts()), { timeout: 6000 }).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => window.__sr.log.includes('sr-abort'))).toBe(true);
+});
+
+test('a wake that cannot connect (offline) goes back to listening', async ({ page }) => {
+  await hooks(page, { watchMs: 400 });
+  await seed(page, { settings: baseSettings({ wake: true }) });
+  const sessions = await fakeGemini(page);
+  await page.goto('/');
+  await page.click('#armBtn');
+  await expect.poll(() => page.evaluate(() => !!window.__sr.current())).toBe(true);
+  await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { configurable: true, get: () => false }));
+  await sr(page, 'say', 'يا ميشو');
+  await expect(page.locator('#note')).toContainText('مفيش نت');
+  await expect.poll(() => page.evaluate(() => !!window.__sr.current()), { timeout: 5000 }).toBe(true);
+  expect(sessions).toHaveLength(0);
+  await expect(page.locator('#status')).toHaveText('نايم… قول اسمه');
+});
+
+test('"mic busy" right after a conversation is retried, not fatal', async ({ page }) => {
+  await seed(page, { settings: baseSettings({ wake: true }) });
+  await page.goto('/');
+  await page.click('#armBtn');
+  await expect.poll(() => page.evaluate(() => window.__sr.starts())).toBe(1);
+  await sr(page, 'error', 'audio-capture');
+  await expect.poll(() => page.evaluate(() => window.__sr.starts()), { timeout: 4000 }).toBe(2);
+  await expect(page.locator('#note')).toBeEmpty();
+});
+
+test('the recognizer changing its mind does not wake him (no paid session)', async ({ page }) => {
+  await seed(page, { settings: baseSettings({ wake: true }) });
+  const sessions = await fakeGemini(page);
+  await page.goto('/');
+  await page.click('#armBtn');
+  await expect.poll(() => page.evaluate(() => !!window.__sr.current())).toBe(true);
+  await sr(page, 'say', 'يا ميشو', false);
+  await sr(page, 'say', 'يا ماما شوفي الأكل', true);
+  await page.waitForTimeout(2000);
+  expect(sessions).toHaveLength(0);
+  // A lower-ranked guess on an interim result doesn't count either.
+  await sr(page, 'say', 'يا ماما', false, ['يا ميشو']);
+  await sr(page, 'say', 'يا ماما تعالي', true);
+  await page.waitForTimeout(2000);
+  expect(sessions).toHaveLength(0);
+});
+
+test('just his name, then the recognizer stops: still wakes', async ({ page }) => {
+  await seed(page, { settings: baseSettings({ wake: true }) });
+  const sessions = await fakeGemini(page);
+  await page.goto('/');
+  await page.click('#armBtn');
+  await expect.poll(() => page.evaluate(() => !!window.__sr.current())).toBe(true);
+  await sr(page, 'say', 'يا ميشو', false);
+  await sr(page, 'end');
+  await expect.poll(() => sessions[0]?.setup, { timeout: 3000 }).toBeTruthy();
+  await page.click('#talkBtn');
+});
+
+test('@gesture sanity: without a tap, audio stays locked in this project', async ({ page }) => {
+  // Created at load, outside any gesture (page.evaluate itself counts as one).
+  await page.addInitScript(() => { addEventListener('load', () => { window.__probe = new AudioContext(); window.__probeState = window.__probe.state; }); });
+  await page.goto('/');
+  await expect.poll(() => page.evaluate(() => window.__probeState)).toBe('suspended');
+});

@@ -26,7 +26,7 @@ export default defineConfig({
       // Real autoplay rules (like Android Chrome): audio needs a tap first.
       name: 'gesture',
       grep: /@gesture/,
-      use: { ...base, launchOptions: { args: FAKE_MEDIA } },
+      use: { ...base, launchOptions: { args: [...FAKE_MEDIA, '--autoplay-policy=user-gesture-required'] } },
     },
   ],
   webServer: {

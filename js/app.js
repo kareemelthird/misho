@@ -104,6 +104,7 @@ $('saveSettings').onclick = () => {
   }));
   const stored = saveSettings(cfg);
   els.dialog.close();
+  wakeBlocked = false;
   if (!wanted) { if (armed && cfg.wake) wake.start(); else wake.stop(); updateFace(); }
   if (!stored) { note('مقدرتش أحفظ على الجهاز (التصفح الخاص؟). الإعدادات هتشتغل لحد ما تقفل الصفحة بس.', true); return; }
   note(wanted ? 'اتحفظ. اقفل ودوس اتكلم تاني عشان الإعدادات الجديدة تشتغل.' : 'اتحفظ. دوس اتكلم.');
@@ -865,13 +866,16 @@ function stopSession() {
 els.talk.onclick = () => { if (wanted) stopSession(); else startSession(); };
 
 /* ---------- waking up: one tap to arm, then his name ---------- */
+let wakeBlocked = false; // mic denied for listening: don't keep retrying until the user acts
 const wake = createWake({
   lang: 'ar-EG',
+  stallMs: (window.__MISHO_TEST__ && window.__MISHO_TEST__.stallMs) || 90000,
   words: () => cfg.wakeWords,
   onWake: (rest) => wakeUp(rest),
   onHeard: (text, isFinal) => { if (isFinal && sleeping()) showHeard(text); },
   onStatus: (s, detail) => {
     if (s === 'blocked') {
+      wakeBlocked = true;
       note('مش قادر أسمع اسمي (' + detail + '). اسمح بالمايك للموقع، أو دوس على ميشو عشان تكلمه.', true);
     }
     updateFace();
@@ -887,6 +891,7 @@ function showHeard(text) {
 
 // The one tap per page load: unlocks audio so his name can wake him later.
 function arm() {
+  wakeBlocked = false;
   if (armed) return true;
   try { createAudio(); } catch (e) { note('المتصفح ده مش بيشغّل صوت الويب' + errText(e) + '.', true); return false; }
   armed = true;
@@ -925,6 +930,15 @@ async function wakeUp(rest) {
 }
 
 els.arm.onclick = () => { arm(); };
+
+// Watchdog: whatever happened (a wake that couldn't connect, an error), go back to listening for the name.
+setInterval(() => {
+  if (armed && cfg.wake && cfg.key && wake.supported && !wanted && !wakeBlocked
+      && document.visibilityState === 'visible' && !wake.listening && !wake.busy) {
+    wake.start();
+    updateFace();
+  }
+}, (window.__MISHO_TEST__ && window.__MISHO_TEST__.watchMs) || 5000);
 els.face.onclick = () => {
   if (wanted) return;
   if (!arm()) return;

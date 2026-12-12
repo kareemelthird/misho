@@ -49,7 +49,9 @@ The tests never call the real Gemini API or a real speech service. A fake speech
 - the restart, back-off and blocked behaviour;
 - pausing while the page is hidden.
 
-The `gesture` test project runs without the autoplay flag, like a real phone, to check the one-tap rule.
+The `gesture` test project applies Chrome's real autoplay rule, like a real phone: audio stays locked until
+the page has had a tap. Automated Chrome doesn't enforce it, so the fixture emulates it, and a sanity
+test checks that it's in effect.
  A fake Live server checks:
 - the setup message;
 - mic audio and camera frames;
@@ -105,8 +107,13 @@ How it works and what it costs:
 - The browser's own speech recognition (Chrome, `ar-EG`) listens for the name. While he sleeps,
   **what the mic hears goes to Google's speech service** to spot the name. Misho stores none of it, and
   it costs nothing: Gemini is only connected after he wakes up.
-- On-device Arabic recognition isn't offered by Chrome yet (checked with Chrome 159), so the cloud
-  service is used.
+- On-device Arabic recognition wasn't offered when I checked desktop Chrome 159 (only English could be
+  downloaded), so the cloud service is used. Android Chrome may differ; the app doesn't depend on it.
+- **Reliability:**
+  - A watchdog replaces a recognizer that goes silent without ending.
+  - The app goes back to listening after any wake that couldn't connect (offline, no key).
+  - "Mic busy" right after a conversation is retried.
+  - A first guess of "ميشو" that the recognizer later corrects doesn't wake him, so it costs nothing.
 - **Android may beep** each time recognition restarts (after every pause), and a web page can't turn
   that off. If it's too annoying on your phone, turn off "يصحى لوحده" in settings and tap the face instead.
   A fully on-device wake word (train "يا ميشو" on the phone) is the planned next step.

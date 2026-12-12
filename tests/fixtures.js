@@ -47,9 +47,32 @@ function installFakes() {
   }
 }
 
+// Chrome's autoplay rule, as on Android: an AudioContext stays suspended until the
+// page has had a real user gesture (sticky activation). Automation-driven Chrome
+// doesn't enforce it, so the "gesture" project emulates it.
+function strictAutoplay() {
+  const Orig = window.AudioContext;
+  if (!Orig) return;
+  window.AudioContext = class extends Orig {
+    constructor(...a) {
+      super(...a);
+      this.__locked = !navigator.userActivation.hasBeenActive;
+      if (this.__locked) super.suspend();
+    }
+    get state() { return this.__locked ? 'suspended' : super.state; }
+    resume() {
+      if (!navigator.userActivation.hasBeenActive) return Promise.resolve();
+      this.__locked = false;
+      return super.resume();
+    }
+  };
+  window.webkitAudioContext = window.AudioContext;
+}
+
 export const test = base.extend({
-  page: async ({ page }, use) => {
+  page: async ({ page }, use, testInfo) => {
     await page.addInitScript(installFakes);
+    if (testInfo.project.name === 'gesture') await page.addInitScript(strictAutoplay);
     await use(page);
   },
 });
