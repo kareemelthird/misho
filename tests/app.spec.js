@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.js';
 import { seed, baseSettings, watchErrors, readStore, todayLocal, TEST_KEY } from './helpers.js';
 
 test('page loads with no errors or CSP violations', async ({ page }) => {

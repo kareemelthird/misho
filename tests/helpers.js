@@ -14,7 +14,7 @@ export async function seed(page, { settings, memory, usage } = {}) {
 
 export const baseSettings = (over = {}) => ({
   key: TEST_KEY, model: 'gemini-4-live', barge: false, voice: 'Puck', pitch: 1, kid: false,
-  memory: true, limitMin: 60, ...over,
+  memory: true, limitMin: 60, wake: false, ...over,
 });
 
 /** Collect console errors, page errors and CSP violations. */

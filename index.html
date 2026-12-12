@@ -22,6 +22,8 @@
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;600&family=Outfit:wght@200;400&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="css/app.css">
 <script src="js/memory.js" defer></script>
+<script src="js/face.js" defer></script>
+<script src="js/wake.js" defer></script>
 <script src="js/app.js" defer></script>
 </head>
 <body>
@@ -37,10 +39,11 @@
     </button>
   </header>
 
-  <section class="face">
-    <div class="clock" id="clock">--:--</div>
-    <div class="date" id="date"></div>
-    <canvas id="viz" aria-hidden="true"></canvas>
+  <section class="stage">
+    <canvas id="face" role="img" aria-label="ميشو"></canvas>
+    <button class="arm" id="armBtn" hidden>دوس هنا مرة عشان ميشو يصحى لما تنده اسمه</button>
+    <p class="heard" id="heard" aria-hidden="true"></p>
+    <div class="time"><span class="clock" id="clock">--:--</span><span class="date" id="date"></span></div>
   </section>
 
   <section class="captions" aria-live="polite">
@@ -76,6 +79,13 @@
   </div>
   <label class="check"><input type="checkbox" id="kidInput"> يتكلم بشخصية طفل صغير</label>
   <label class="check"><input type="checkbox" id="bargeInput"> أقاطعه بصوتي وهو بيتكلم (محتاج سماعة)</label>
+  <label class="check"><input type="checkbox" id="wakeInput"> يصحى لوحده لما تنده اسمه "يا ميشو"</label>
+  <div class="field">
+    <label for="wakeWordsInput">الأسماء اللي بيصحى عليها (افصل بينها بفاصلة)</label>
+    <input type="text" id="wakeWordsInput" autocomplete="off" spellcheck="false" dir="auto">
+  </div>
+  <p class="hint" id="wakeHint" hidden>المتصفح ده مش بيدعم إن ميشو يسمع اسمه. استخدم Chrome.</p>
+  <p class="hint">وهو نايم، المتصفح بيبعت اللي المايك سامعه لخدمة الكلام بتاعة Google عشان يلقط اسمه. ميشو مش بيحفظ حاجة منه. لما يصحى بيصفّر صفارة صغيرة.</p>
   <div class="field">
     <label for="limitInput">أقصى دقايق كلام في اليوم (0 = من غير حد)</label>
     <input type="number" id="limitInput" min="0" max="600" step="5" inputmode="numeric">

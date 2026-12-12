@@ -1,9 +1,9 @@
 # ميشو (Misho)
 
-A desk voice assistant that speaks Egyptian Arabic. It runs in the browser on a
+A little desk robot that speaks Egyptian Arabic. It runs in the browser on a
 phone or tablet and talks to the **Gemini Live API** (`gemini-4-live`) over a
-WebSocket, with mic, optional camera, live captions, a sound visualizer, and
-long-term **memory** that stays on the device.
+WebSocket. It has an animated **face**, wakes up when you call **"يا ميشو"**, and has a
+mic, an optional camera, live captions, and long-term **memory** that stays on the device.
 
 It is a static site: no server and no build step. GitHub Actions tests every push and deploys `main` to GitHub Pages.
 
@@ -15,6 +15,8 @@ It is a static site: no server and no build step. GitHub Actions tests every pus
 | `css/app.css` | Styles (light/dark follow the system) |
 | `js/app.js` | App logic: settings, audio, camera, Live session, memory tools, daily limit |
 | `js/memory.js` | Memory store: facts, last-conversation recap, backup/restore, safety rules |
+| `js/face.js` | The animated face: eyes and mouth, states, moods, blinking, glances |
+| `js/wake.js` | Wake word: matching "ميشو" and the speech-recognition restart loop |
 | `js/tap-worklet.js` | AudioWorklet that streams mic samples |
 | `sw.js` | Service worker: offline app shell |
 | `manifest.webmanifest`, `icons/` | Install as an app ("Add to Home Screen") |
@@ -38,7 +40,17 @@ npm install          # once (Node 18+; uses your installed Chrome locally)
 npm test
 ```
 
-The tests never call the real Gemini API. A fake Live server checks:
+The tests never call the real Gemini API or a real speech service. A fake speech recognizer
+(`tests/fixtures.js`) checks:
+- the wake word variants, and that ordinary speech doesn't wake him;
+- that the mic is handed over only after the listener lets go;
+- the request after his name;
+- sleeping after a goodbye;
+- the restart, back-off and blocked behaviour;
+- pausing while the page is hidden.
+
+The `gesture` test project runs without the autoplay flag, like a real phone, to check the one-tap rule.
+ A fake Live server checks:
 - the setup message;
 - mic audio and camera frames;
 - the remember and forget actions, a refused secret, and a cancelled save;
@@ -67,6 +79,43 @@ The tests never call the real Gemini API. A fake Live server checks:
 - In Google AI Studio, give the key the tightest limits you can (Generative Language API only, plus a quota).
 - Old links that carried the key in `#key=...` are imported once, and then the key
   is removed from the address bar.
+
+## The face
+
+- **Sleeping:** closed eyes, slow breathing, floating "z"s. He's listening for his name.
+- **Waking:** eyes pop open.
+- **Listening:** blue eyes that lean in when you talk.
+- **Thinking:** looks up while he works out an answer.
+- **Speaking:** the mouth moves with his voice.
+- **Moods:** taken from what he says. "هههه / برافو" = happy, "واو / بجد؟" = surprised, "آسف / للأسف" = sad,
+  "مش فاهم" = confused. He looks happy when he saves a memory and sad on errors.
+- **Blinks and glances:** he blinks and glances around at random, less with the system's "reduce motion" setting.
+- **Tap the face** to talk without saying his name.
+- **Performance:** drawn at 30 fps with a cheap glow, to save battery.
+
+## Waking him up ("يا ميشو")
+
+1. After opening the page, **tap once** where it says "دوس هنا مرة…". Android only lets a page play
+   sound after a tap; after that one tap, his name is enough.
+2. Say **"يا ميشو"** alone (a short chime, then he listens), or with a request, e.g. **"يا ميشو الساعة كام؟"**
+   (he answers straight away).
+3. He goes back to sleep after 30 seconds of silence, or when you say **"نام يا ميشو" / "باي" / "تصبح على خير"**.
+
+How it works and what it costs:
+- The browser's own speech recognition (Chrome, `ar-EG`) listens for the name. While he sleeps,
+  **what the mic hears goes to Google's speech service** to spot the name. Misho stores none of it, and
+  it costs nothing: Gemini is only connected after he wakes up.
+- On-device Arabic recognition isn't offered by Chrome yet (checked with Chrome 159), so the cloud
+  service is used.
+- **Android may beep** each time recognition restarts (after every pause), and a web page can't turn
+  that off. If it's too annoying on your phone, turn off "يصحى لوحده" in settings and tap the face instead.
+  A fully on-device wake word (train "يا ميشو" on the phone) is the planned next step.
+- **Names he wakes up to:** Settings → "الأسماء اللي بيصحى عليها". Add the spellings that
+  "سمعت: …" shows under his face while he sleeps.
+- **Mic sharing:** the wake listener and Gemini never use the mic at the same time. The listener lets go
+  first, and restarts after the conversation.
+- **Hidden page:** listening pauses while the page is hidden and resumes when it's visible again.
+- **Kiosk use:** keep the phone plugged in with the app open. The screen stays on (Wake Lock).
 
 ## Memory
 

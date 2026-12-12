@@ -1,6 +1,6 @@
 // End-to-end tests against a fake Gemini Live server (page.routeWebSocket).
 // Fake mic/camera come from Chromium's fake media devices.
-import { test, expect } from '@playwright/test';
+import { test, expect } from './fixtures.js';
 import { seed, baseSettings, watchErrors, readStore, todayLocal, TEST_KEY } from './helpers.js';
 
 /** Fake Gemini Live endpoint. Each browser connection becomes a "session". */

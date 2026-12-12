@@ -1,8 +1,8 @@
 // Offline app shell. The deploy workflow rewrites VERSION with the commit id;
 // bump it by hand only if you deploy some other way.
-const VERSION = 'misho-v2';
+const VERSION = 'misho-v3';
 const SHELL = [
-  './', 'index.html', 'css/app.css', 'js/memory.js', 'js/app.js', 'js/tap-worklet.js',
+  './', 'index.html', 'css/app.css', 'js/memory.js', 'js/face.js', 'js/wake.js', 'js/app.js', 'js/tap-worklet.js',
   'manifest.webmanifest', 'icons/icon.svg', 'icons/icon-192.png', 'icons/apple-touch-icon.png',
 ];
 const FONT_HOSTS = ['fonts.googleapis.com', 'fonts.gstatic.com'];

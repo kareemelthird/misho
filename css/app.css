@@ -51,15 +51,25 @@ button, input { font: inherit; color: inherit; }
 }
 .icon-btn svg { width: 24px; height: 24px; }
 
-.face { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 0; }
-.clock {
-  font-family: var(--display); font-weight: 200;
-  font-size: clamp(4.5rem, 26vw, 10rem); line-height: 1;
-  font-variant-numeric: tabular-nums; letter-spacing: -0.02em;
-  direction: ltr;
+.stage {
+  position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  min-height: 0; gap: 4px;
 }
-.date { margin-top: 10px; font-size: 1.05rem; color: var(--ink-dim); }
-#viz { width: min(100%, 520px); height: 96px; margin-top: 28px; }
+#face { width: 100%; flex: 1; min-height: 160px; cursor: pointer; touch-action: manipulation; }
+.time { display: flex; align-items: baseline; gap: 12px; color: var(--ink-dim); }
+.clock {
+  font-family: var(--display); font-weight: 200; font-size: clamp(1.6rem, 7vw, 2.6rem); line-height: 1;
+  font-variant-numeric: tabular-nums; direction: ltr; color: var(--ink);
+}
+.date { font-size: 0.95rem; }
+.heard { margin: 0; min-height: 1.4em; font-size: 0.9rem; color: var(--ink-dim); opacity: 0.8; text-align: center; }
+.arm {
+  position: absolute; inset: auto 10% 38% 10%; min-height: 56px; padding: 10px 18px; border-radius: 16px; cursor: pointer;
+  background: var(--surface); color: var(--ink); border: 1px solid var(--amber); font-weight: 600; line-height: 1.5;
+  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.25);
+}
+.arm[hidden] { display: none; }
+.status[data-state="sleeping"] { color: var(--ink-dim); }
 
 .captions { min-height: 6.5em; display: flex; flex-direction: column; justify-content: flex-end; gap: 6px; }
 .cap { margin: 0; max-width: 60ch; line-height: 1.7; overflow-wrap: anywhere; }

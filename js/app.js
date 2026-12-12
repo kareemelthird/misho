@@ -2,12 +2,13 @@
 
 const $ = (id) => document.getElementById(id);
 const els = {
-  status: $('status'), clock: $('clock'), date: $('date'), viz: $('viz'),
+  status: $('status'), clock: $('clock'), date: $('date'), face: $('face'), arm: $('armBtn'), heard: $('heard'),
   capYou: $('capYou'), capMisho: $('capMisho'), note: $('note'),
   cam: $('cam'), camBtn: $('camBtn'), talk: $('talkBtn'),
   dialog: $('settings'), key: $('keyInput'), model: $('modelInput'), barge: $('bargeInput'),
   voice: $('voiceInput'), pitch: $('pitchInput'), pitchOut: $('pitchOut'), kid: $('kidInput'),
   mem: $('memInput'), limit: $('limitInput'), usage: $('usageOut'),
+  wake: $('wakeInput'), wakeWords: $('wakeWordsInput'), wakeHint: $('wakeHint'),
   memList: $('memList'), memCount: $('memCount'), memEmpty: $('memEmpty'), memRecap: $('memRecap'),
   memMsg: $('memMsg'), memClear: $('memClear'), memExport: $('memExport'), memImportBtn: $('memImportBtn'), memImport: $('memImport'),
 };
@@ -34,11 +35,14 @@ const VOICE_NAMES = new Set(VOICES.map((v) => v[0]));
 for (const [name, gender, feel] of VOICES) els.voice.add(new Option(name + ' (' + gender + '، ' + feel + ')', name));
 
 const DEFAULT_LIMIT_MIN = 60;
+const DEFAULT_WAKE_WORDS = 'ميشو، مشو، misho';
 function normalize(raw) {
   const pitch = parseFloat(raw.pitch);
   const limit = parseInt(raw.limitMin, 10);
   return {
     memory: raw.memory === undefined ? true : raw.memory === true || raw.memory === '1',
+    wake: raw.wake === undefined ? true : raw.wake === true || raw.wake === '1',
+    wakeWords: String(raw.wakeWords || '').trim().slice(0, 120) || DEFAULT_WAKE_WORDS,
     limitMin: limit >= 0 && limit <= 600 ? limit : DEFAULT_LIMIT_MIN,
     key: String(raw.key || '').trim(),
     model: String(raw.model || '').trim() || DEFAULT_MODEL,
@@ -78,6 +82,10 @@ function openSettings(message) {
   els.kid.checked = cfg.kid;
   els.mem.checked = cfg.memory;
   els.limit.value = cfg.limitMin;
+  els.wake.checked = cfg.wake && wake.supported;
+  els.wake.disabled = !wake.supported;
+  els.wakeWords.value = cfg.wakeWords;
+  els.wakeHint.hidden = wake.supported;
   showPitch();
   showUsage();
   renderMemory();
@@ -92,9 +100,11 @@ $('saveSettings').onclick = () => {
     key: els.key.value, model: els.model.value, barge: els.barge.checked,
     voice: els.voice.value, pitch: els.pitch.value, kid: els.kid.checked,
     memory: els.mem.checked, limitMin: els.limit.value,
+    wake: els.wake.checked, wakeWords: els.wakeWords.value,
   }));
   const stored = saveSettings(cfg);
   els.dialog.close();
+  if (!wanted) { if (armed && cfg.wake) wake.start(); else wake.stop(); updateFace(); }
   if (!stored) { note('مقدرتش أحفظ على الجهاز (التصفح الخاص؟). الإعدادات هتشتغل لحد ما تقفل الصفحة بس.', true); return; }
   note(wanted ? 'اتحفظ. اقفل ودوس اتكلم تاني عشان الإعدادات الجديدة تشتغل.' : 'اتحفظ. دوس اتكلم.');
 };
@@ -217,18 +227,41 @@ keepAwake();
 
 /* ---------- UI state ---------- */
 let state = 'idle';
-const STATUS_TEXT = { idle: 'جاهز', connecting: 'بيتصل…', listening: 'سامعك', speaking: 'بيتكلم' };
+let face = null;          // created at the end, once colors are known
+let armed = false;        // the page got its one tap: audio may play without another tap
+let thinking = false, thinkTimer = null;
+const STATUS_TEXT = { idle: 'جاهز', sleeping: 'نايم… قول اسمه', connecting: 'بيصحى…', listening: 'سامعك', speaking: 'بيتكلم' };
+const sleeping = () => state === 'idle' && armed && cfg.wake && wake.listening;
 function setState(s) {
   state = s;
-  els.status.dataset.state = s;
-  els.status.textContent = STATUS_TEXT[s];
+  if (s !== 'listening') setThinking(false);
+  const shown = sleeping() ? 'sleeping' : s;
+  els.status.dataset.state = shown;
+  els.status.textContent = STATUS_TEXT[shown];
   const active = s !== 'idle';
   els.talk.dataset.active = String(active);
   els.talk.textContent = active ? 'اقفل' : 'اتكلم';
+  updateFace();
+}
+function updateFace() {
+  if (state === 'idle') {
+    const shown = sleeping() ? 'sleeping' : 'idle';
+    els.status.dataset.state = shown;
+    els.status.textContent = STATUS_TEXT[shown];
+  }
+  if (!face) return;
+  const map = { idle: sleeping() ? 'sleeping' : 'idle', connecting: 'waking', speaking: 'speaking', listening: thinking ? 'thinking' : 'listening' };
+  face.setState(map[state] || 'idle');
+  els.face.setAttribute('aria-label', 'ميشو: ' + els.status.textContent);
+}
+function setThinking(on) {
+  clearTimeout(thinkTimer);
+  if (thinking !== on) { thinking = on; updateFace(); }
 }
 function note(text, isError = false) {
   els.note.textContent = text || '';
   els.note.classList.toggle('error', isError);
+  if (isError && face) face.setMood('sad', 4000);
 }
 
 /* ---------- audio graph ---------- */
@@ -354,9 +387,11 @@ function playPCM(b64, mime) {
     if (!playing.size) {
       if (state === 'speaking') { setState('listening'); lastActivity = Date.now(); }
       if (rotatePending) rotateNow();
+      maybeSleep();
     }
   };
   lastActivity = Date.now();
+  setThinking(false);
   if (state !== 'speaking') setState('speaking');
 }
 function stopPlayback() {
@@ -410,10 +445,16 @@ els.camBtn.onclick = async () => {
 /* ---------- Gemini Live session ---------- */
 const WS_URL = 'wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent';
 const IDLE_MS = 60000;
+const WAKE_IDLE_MS = 30000; // woken by his name: calling him again is free, so sleep sooner
+let idleMs = IDLE_MS;
+let pendingText = '';      // what was said after "يا ميشو", sent once the session is ready
+let sleepAfterTurn = false, sleepTimer = null;
+let youTurnText = '', mishoTurnText = '';
+const SLEEP_RE = /(روح\s*نام|نام\s*يا\s*ميشو|ميشو\s*نام|تصبح\s*علي\s*خير|باي\s*باي|باي\s*يا|مع\s*السلامه|يلا\s*باي)/;
 const MAX_RECONNECTS = 3;
 let ws = null, ready = false, wanted = false, reconnects = 0;
 let lastActivity = 0, idleTimer = null;
-let newYouTurn = true, newMishoTurn = true;
+let newYouTurn = true, newMishoTurn = true, newYouTurnText = true;
 // Session resumption: the server hands us a handle so a new connection
 // continues the same conversation (connections are rotated every ~10 min).
 let resumeHandle = null, rotatePending = false, rotateTimer = null;
@@ -481,7 +522,8 @@ function memoryBlock(withTools) {
 function systemPrompt(withTools) {
   const now = new Date().toLocaleString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' });
   return [
-    'انت "ميشو"، مساعد مكتب ودود ونشيط وخفيف الدم. اتكلم بالعامية المصرية دايمًا.',
+    'انت "ميشو"، روبوت مكتب صغير ودود ونشيط وخفيف الدم، ليك وش بعينين على الشاشة. اتكلم بالعامية المصرية دايمًا.',
+    'الناس بتصحيك لما تنده اسمك، ولما يقولولك "نام" أو "باي" أو "تصبح على خير" ودّعهم بكلمة واحدة قصيرة وبعدين هتنام لوحدك.',
     'ردودك قصيرة: جملة أو اتنين، إلا لو اتطلب منك تفصيل.',
     'قدامك كاميرا بتبعتلك صورة كل ثانيتين. اتكلم عن اللي شايفه بس لما حد يسألك أو لما يكون مهم للسؤال.',
     'متتكلمش من نفسك. رد بس لما حد يكلمك.',
@@ -558,6 +600,14 @@ function handleMessage(m) {
     setState(playing.size ? 'speaking' : 'listening');
     if (camOn) sendFrame();
     if (toolsOff && cfg.memory) note('الموديل ده رفض أدوات الذاكرة، فميشو فاكر اللي حفظه بس مش هيحفظ جديد المرة دي.');
+    if (pendingText) {
+      send({ realtimeInput: { text: pendingText } });
+      els.capYou.textContent = pendingText;
+      newYouTurn = true;
+      checkSleepPhrase(pendingText);
+      pendingText = '';
+      setThinking(true);
+    }
     return;
   }
   if (m.toolCall) handleToolCall(m.toolCall);
@@ -588,16 +638,29 @@ function handleMessage(m) {
   }
   if (sc.inputTranscription && sc.inputTranscription.text) {
     if (newYouTurn) { els.capYou.textContent = ''; newYouTurn = false; }
+    if (!youTurnText || newYouTurnText) { youTurnText = ''; newYouTurnText = false; }
     els.capYou.textContent += sc.inputTranscription.text;
+    youTurnText += sc.inputTranscription.text;
     appendTranscript('you', sc.inputTranscription.text);
+    checkSleepPhrase(youTurnText);
     lastActivity = Date.now();
+    // Once you stop talking and before he answers, he looks like he's thinking.
+    setThinking(false);
+    thinkTimer = setTimeout(() => { if (state === 'listening' && !playing.size) setThinking(true); }, 700);
   }
   if (sc.outputTranscription && sc.outputTranscription.text) {
-    if (newMishoTurn) { els.capMisho.textContent = ''; newMishoTurn = false; }
+    if (newMishoTurn) { els.capMisho.textContent = ''; newMishoTurn = false; mishoTurnText = ''; }
     els.capMisho.textContent += sc.outputTranscription.text;
+    mishoTurnText += sc.outputTranscription.text;
     appendTranscript('misho', sc.outputTranscription.text);
+    const m = moodFromText(mishoTurnText);
+    if (m && face && face.mood !== m) face.setMood(m);
   }
-  if (sc.turnComplete) { newYouTurn = true; newMishoTurn = true; }
+  if (sc.turnComplete) {
+    newYouTurn = true; newMishoTurn = true; newYouTurnText = true;
+    setThinking(false);
+    maybeSleep();
+  }
 }
 
 function appendTranscript(who, text) {
@@ -629,6 +692,7 @@ function runTool(fc) {
   if (fc.name === 'remember') {
     const r = Memory.add(args.fact);
     if (r.ok && !r.existing && fc.id) toolSaves.set(fc.id, r.id);
+    if (r.ok && face) face.setMood('happy', 1800);
     return r;
   }
   if (fc.name === 'forget') {
@@ -651,6 +715,23 @@ function handleToolCall(tc) {
   }
   lastActivity = Date.now();
   if (functionResponses.length) send({ toolResponse: { functionResponses } });
+}
+
+function checkSleepPhrase(text) {
+  if (sleepAfterTurn || !SLEEP_RE.test(WakeText.norm(text).replace(/\s+/g, ' '))) return;
+  sleepAfterTurn = true;
+  clearTimeout(sleepTimer);
+  sleepTimer = setTimeout(() => { if (sleepAfterTurn && wanted) goToSleep(); }, 8000); // if he never answers
+}
+// After a goodbye: sleep once he has finished his last word.
+function maybeSleep() {
+  if (sleepAfterTurn && wanted && !playing.size && newMishoTurn) goToSleep();
+}
+function goToSleep() {
+  sleepAfterTurn = false;
+  clearTimeout(sleepTimer);
+  if (face) face.setMood('sleepy', 1500);
+  stopSession();
 }
 
 function onClose(ev) {
@@ -699,23 +780,30 @@ function checkIdle() {
     addUsage(1);
     if (overLimit()) { stopSession(); note(LIMIT_NOTE(), true); return; }
   }
-  if (ready && !playing.size && Date.now() - lastActivity > IDLE_MS) {
+  if (ready && !playing.size && Date.now() - lastActivity > idleMs) {
+    const asleep = armed && cfg.wake && wake.supported;
     stopSession();
-    note('قفلت بعد دقيقة سكوت عشان متتحاسبش على وقت فاضي. دوس اتكلم لما تحتاجني.');
+    if (!asleep) note('قفلت بعد دقيقة سكوت عشان متتحاسبش على وقت فاضي. دوس اتكلم لما تحتاجني.');
   }
 }
 
 const NOT_HTTPS = 'الصفحة مفتوحة كملف أو من غير https، والمتصفح بيقفل المايك والكاميرا في الحالة دي. افتحها من رابط GitHub Pages اللي بيبدأ بـ https.';
 function errText(e) { return e ? ' (' + (e.name || 'Error') + (e.message ? ': ' + e.message : '') + ')' : ''; }
 
-async function startSession() {
+async function startSession(opts = {}) {
   if (!window.isSecureContext || !navigator.mediaDevices) { note(NOT_HTTPS, true); return; }
   if (!cfg.key) { openSettings('حط مفتاح Gemini API الأول.'); return; }
   if (overLimit()) { note(LIMIT_NOTE(), true); return; }
   if (!navigator.onLine) { note('مفيش نت دلوقتي. اتأكد من الواي فاي وجرّب تاني.', true); return; }
   note('');
   try { createAudio(); } catch (e) { note('المتصفح ده مش بيشغّل صوت الويب' + errText(e) + '.', true); return; }
+  armed = true;
+  els.arm.hidden = true;
   wanted = true;
+  idleMs = opts.viaWake ? WAKE_IDLE_MS : IDLE_MS;
+  pendingText = opts.text || '';
+  sleepAfterTurn = false;
+  youTurnText = ''; mishoTurnText = '';
   reconnects = 0;
   resumeHandle = null; // each tap on "اتكلم" starts a fresh conversation
   toolsOff = false;
@@ -725,6 +813,7 @@ async function startSession() {
   newYouTurn = true;
   newMishoTurn = true;
   setState('connecting');
+  await wake.stop(); // never share the mic with the wake listener
   await loadWorklet();
   if (!wanted) return;
   try { if (!micStream) await startMic(); } catch (e) {
@@ -766,55 +855,106 @@ function stopSession() {
   clearInterval(idleTimer);
   idleTimer = null;
   releaseMedia();
+  pendingText = '';
+  sleepAfterTurn = false;
+  clearTimeout(sleepTimer);
   setState('idle');
+  if (armed && cfg.wake && wake.supported) setTimeout(() => { if (!wanted && armed && cfg.wake) { wake.start(); updateFace(); } }, 300);
 }
 
 els.talk.onclick = () => { if (wanted) stopSession(); else startSession(); };
+
+/* ---------- waking up: one tap to arm, then his name ---------- */
+const wake = createWake({
+  lang: 'ar-EG',
+  words: () => cfg.wakeWords,
+  onWake: (rest) => wakeUp(rest),
+  onHeard: (text, isFinal) => { if (isFinal && sleeping()) showHeard(text); },
+  onStatus: (s, detail) => {
+    if (s === 'blocked') {
+      note('مش قادر أسمع اسمي (' + detail + '). اسمح بالمايك للموقع، أو دوس على ميشو عشان تكلمه.', true);
+    }
+    updateFace();
+  },
+});
+
+let heardTimer = null;
+function showHeard(text) {
+  els.heard.textContent = 'سمعت: ' + text;
+  clearTimeout(heardTimer);
+  heardTimer = setTimeout(() => { els.heard.textContent = ''; }, 3000);
+}
+
+// The one tap per page load: unlocks audio so his name can wake him later.
+function arm() {
+  if (armed) return true;
+  try { createAudio(); } catch (e) { note('المتصفح ده مش بيشغّل صوت الويب' + errText(e) + '.', true); return false; }
+  armed = true;
+  els.arm.hidden = true;
+  if (cfg.wake && wake.supported && cfg.key) wake.start();
+  if (!cfg.key) note('أول مرة؟ افتح الإعدادات من فوق وحط مفتاح Gemini API.');
+  updateFace();
+  return true;
+}
+
+function chime() {
+  if (!ctx || ctx.state !== 'running') return;
+  const t = ctx.currentTime;
+  [[660, 0], [990, 0.09]].forEach(([f, d]) => {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.frequency.value = f;
+    g.gain.setValueAtTime(0.0001, t + d);
+    g.gain.exponentialRampToValueAtTime(0.18, t + d + 0.02);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + d + 0.16);
+    o.connect(g); g.connect(outBus);
+    o.start(t + d); o.stop(t + d + 0.18);
+  });
+}
+
+async function wakeUp(rest) {
+  if (wanted) return;
+  if (!armed || !ctx) { note('دوس على ميشو مرة الأول عشان يقدر يرد عليك بصوته.', true); els.arm.hidden = false; return; }
+  if (ctx.state !== 'running') {
+    await Promise.race([ctx.resume().catch(() => {}), new Promise((r) => setTimeout(r, 800))]);
+    if (ctx.state !== 'running') { armed = false; els.arm.hidden = false; note('دوس على ميشو مرة عشان صوته يشتغل تاني.', true); return; }
+  }
+  if (overLimit()) { note(LIMIT_NOTE(), true); if (face) face.setMood('sleepy', 3000); wake.start(); updateFace(); return; }
+  chime();
+  if (face) face.setMood('surprised', 900);
+  startSession({ viaWake: true, text: rest });
+}
+
+els.arm.onclick = () => { arm(); };
+els.face.onclick = () => {
+  if (wanted) return;
+  if (!arm()) return;
+  startSession();
+};
 addEventListener('offline', () => { if (wanted) { stopSession(); note('النت فصل، فقفلت. دوس اتكلم لما يرجع.', true); } });
 addEventListener('pagehide', () => { if (wanted) stopSession(); });
 
-/* ---------- visualizer ---------- */
-const vctx = els.viz.getContext('2d');
-const bins = new Uint8Array(128);
+/* ---------- face ---------- */
 let colors = readColors();
 matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { colors = readColors(); });
 function readColors() {
   const cs = getComputedStyle(document.documentElement);
-  return { amber: cs.getPropertyValue('--amber').trim(), sky: cs.getPropertyValue('--sky').trim(), dim: cs.getPropertyValue('--ink-dim').trim() };
+  const v = (n) => cs.getPropertyValue(n).trim();
+  return { amber: v('--amber'), sky: v('--sky'), rose: v('--rose'), dim: v('--ink-dim') };
 }
-function sizeCanvas() {
-  const r = els.viz.getBoundingClientRect();
-  const d = window.devicePixelRatio || 1;
-  els.viz.width = Math.round(r.width * d);
-  els.viz.height = Math.round(r.height * d);
+// Loudness (0..1) of what he hears or says, to animate the eyes and mouth.
+const levelBuf = new Uint8Array(2048);
+function faceLevel(s) {
+  const an = s === 'speaking' ? outAnalyser : micAnalyser;
+  if (!an) return 0;
+  const n = an.fftSize;
+  an.getByteTimeDomainData(levelBuf.subarray(0, n));
+  let sum = 0;
+  for (let i = 0; i < n; i++) { const v = (levelBuf[i] - 128) / 128; sum += v * v; }
+  return Math.sqrt(sum / n);
 }
-addEventListener('resize', sizeCanvas);
-sizeCanvas();
-
-function draw() {
-  requestAnimationFrame(draw);
-  const W = els.viz.width, H = els.viz.height, d = window.devicePixelRatio || 1;
-  vctx.clearRect(0, 0, W, H);
-  let src = null, color = colors.dim, alpha = 0.45;
-  if (state === 'speaking' && outAnalyser) { src = outAnalyser; color = colors.amber; alpha = 1; }
-  else if (state === 'listening' && micAnalyser) { src = micAnalyser; color = colors.sky; alpha = 1; }
-  if (src) src.getByteFrequencyData(bins);
-  const N = 29, gap = W / N, bw = Math.max(3 * d, gap * 0.4), mid = H / 2;
-  vctx.fillStyle = color;
-  vctx.globalAlpha = alpha;
-  for (let i = 0; i < N; i++) {
-    const k = Math.abs(i - (N - 1) / 2) / ((N - 1) / 2); // 0 in the middle, 1 at the edges
-    const v = src ? bins[1 + Math.floor(k * 40)] / 255 : 0;
-    const h = Math.max(bw, v * H * 0.95);
-    const x = i * gap + (gap - bw) / 2;
-    vctx.beginPath();
-    if (vctx.roundRect) vctx.roundRect(x, mid - h / 2, bw, h, bw / 2);
-    else vctx.rect(x, mid - h / 2, bw, h);
-    vctx.fill();
-  }
-  vctx.globalAlpha = 1;
-}
-draw();
+face = createFace(els.face, { level: faceLevel, colors: () => colors });
+updateFace();
+els.arm.hidden = !(cfg.wake && wake.supported);
 
 /* ---------- offline app shell ---------- */
 if ('serviceWorker' in navigator && window.isSecureContext) {
